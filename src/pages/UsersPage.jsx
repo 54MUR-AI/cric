@@ -56,11 +56,24 @@ export default function UsersPage() {
     const { error } = await supabase.from('officers').delete().eq('id', officer.id)
     if (error) { toast.error(error.message); return }
     if (officer.title === 'Secretary') {
-      try {
-        await setAdmin(officer.profile_id, false)
-      } catch (err) {
-        console.error('Failed to revoke admin:', err)
-        toast.error('Director removed but admin revocation failed')
+      // Demote only when this person no longer holds a Secretary row.
+      // Another Secretary row (or a failed delete) must leave admin rights alone.
+      const { data: remaining, error: remainingError } = await supabase
+        .from('officers')
+        .select('id')
+        .eq('title', 'Secretary')
+        .eq('profile_id', officer.profile_id)
+        .limit(1)
+      if (remainingError) {
+        console.error('Failed to check remaining secretary rows:', remainingError)
+        toast.error('Director removed but could not confirm admin status')
+      } else if (!remaining?.length) {
+        try {
+          await setAdmin(officer.profile_id, false)
+        } catch (err) {
+          console.error('Failed to revoke admin:', err)
+          toast.error('Director removed but admin revocation failed')
+        }
       }
     }
     toast.info('Director removed')
@@ -98,9 +111,19 @@ export default function UsersPage() {
     })
     if (error) { toast.error(error.message); return }
     if (newOfficer.title === 'Secretary') {
-      setAdmin(newOfficer.profile_id, true)
-      const { data: prev } = await supabase.from('officers').select('profile_id').eq('title', 'Secretary').neq('profile_id', newOfficer.profile_id)
-      for (const p of (prev || [])) setAdmin(p.profile_id, false)
+      // Promote the new Secretary only. People who still hold a Secretary
+      // row keep admin; removing their row is what demotes them.
+      try {
+        await setAdmin(newOfficer.profile_id, true)
+      } catch (err) {
+        console.error('Failed to grant admin:', err)
+        toast.error('Secretary assigned but admin grant failed')
+        setShowAddOfficer(false)
+        setNewOfficer({ profile_id: '', title: OFFICER_TITLES[0] })
+        fetchAll()
+        refreshOfficers()
+        return
+      }
     }
     toast.success(`${newOfficer.title} assigned`)
     setShowAddOfficer(false)

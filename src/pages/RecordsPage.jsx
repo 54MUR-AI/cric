@@ -148,8 +148,8 @@ const sections = [
         <div>
           <h3 className="font-semibold text-stone-800 dark:text-stone-200 mb-2">Missing Records</h3>
           <ul className="list-disc list-inside space-y-1 text-stone-700 dark:text-stone-300">
-            <li><strong>2008 Meeting Minutes</strong> — Amy was secretary; Dan read them at the 2009 meeting. Noted by Secretary Sarah Ferguson in the 2026 agenda.</li>
-            <li><strong>2012 Treasurer&apos;s Report and comments</strong> — Also noted as missing in the 2026 agenda.</li>
+            <li><strong>2008 Meeting Minutes</strong> — Amy was secretary; Dan read them at the 2009 meeting. Noted by Secretary Sarah Ferguson in the 2026 minutes.</li>
+            <li><strong>2012 Treasurer&apos;s Report and comments</strong> — Also noted as missing in the 2026 minutes.</li>
             <li><strong>2013</strong> — Highest priority (implementation year of generational share/dues changes)</li>
             <li><strong>2016, 2017</strong> — Still missing</li>
           </ul>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import db from '../lib/db'
+import db, { type MeetingMinutes } from '../lib/db'
 import { offlineInsert, offlineUpdate, offlineDelete } from '../lib/offlineWrite'
 import { useToast } from '../components/ui/Toast'
 
@@ -34,6 +34,27 @@ interface AgendaItem {
   notes?: string
   completed?: boolean
   created_at?: string
+}
+
+interface MeetingDetail extends Meeting {
+  agenda_items: AgendaItem[]
+  minutes: MeetingMinutes[]
+}
+
+function sortMinutes(rows: MeetingMinutes[]): MeetingMinutes[] {
+  return [...rows].sort((a, b) => {
+    const aKey = a.received_at || a.created_at || ''
+    const bKey = b.received_at || b.created_at || ''
+    return bKey.localeCompare(aKey)
+  })
+}
+
+async function readCachedMeetingDetail(id: string): Promise<MeetingDetail | null> {
+  const meeting = await db.meetings.get(id)
+  if (!meeting) return null
+  const agendaItems = await db.meeting_agenda_items.where('meeting_id').equals(id).sortBy('sort_order')
+  const minutes = sortMinutes(await db.meeting_minutes.where('meeting_id').equals(id).toArray())
+  return { ...meeting, agenda_items: agendaItems, minutes }
 }
 
 export function useMeetings() {
@@ -81,19 +102,50 @@ export function useMeetings() {
     setMeetings((prev) => prev.filter((m) => m.id !== id))
     try {
       const { queued } = await offlineDelete('meetings', id)
-      db.meetings.delete(id)
+      await db.meetings.delete(id)
+      await db.meeting_agenda_items.where('meeting_id').equals(id).delete()
+      await db.meeting_minutes.where('meeting_id').equals(id).delete()
       toast.info(queued ? 'Meeting deletion queued — will sync when online' : 'Meeting deleted')
     } catch { setMeetings(current); toast.error('Failed to delete meeting') }
   }
 
-  async function getMeetingWithItems(id: string): Promise<(Meeting & { agenda_items: AgendaItem[] }) | null> {
-    const cachedItems = await db.meeting_agenda_items.where('meeting_id').equals(id).sortBy('sort_order')
-    const { data: meeting } = await supabase.from('meetings').select('*').eq('id', id).single()
-    if (!meeting) return null
-    const { data: items } = await supabase.from('meeting_agenda_items').select('*').eq('meeting_id', id).order('sort_order')
-    const agendaItems = items || cachedItems
-    if (items) db.meeting_agenda_items.bulkPut(items)
-    return { ...meeting, agenda_items: agendaItems }
+  async function getMeetingWithItems(id: string): Promise<MeetingDetail | null> {
+    const cached = await readCachedMeetingDetail(id)
+
+    const { data: meeting, error: meetingError } = await supabase
+      .from('meetings')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle()
+
+    if (meetingError || !meeting) return cached
+
+    await db.meetings.put(meeting)
+
+    let agendaItems = cached?.agenda_items ?? []
+    const { data: items, error: itemsError } = await supabase
+      .from('meeting_agenda_items')
+      .select('*')
+      .eq('meeting_id', id)
+      .order('sort_order')
+    if (!itemsError && items) {
+      agendaItems = items
+      await db.meeting_agenda_items.where('meeting_id').equals(id).delete()
+      if (items.length) await db.meeting_agenda_items.bulkPut(items)
+    }
+
+    let minutes = cached?.minutes ?? []
+    const { data: minuteRows, error: minutesError } = await supabase
+      .from('meeting_minutes')
+      .select('*')
+      .eq('meeting_id', id)
+    if (!minutesError && minuteRows) {
+      minutes = sortMinutes(minuteRows)
+      await db.meeting_minutes.where('meeting_id').equals(id).delete()
+      if (minuteRows.length) await db.meeting_minutes.bulkPut(minuteRows)
+    }
+
+    return { ...meeting, agenda_items: agendaItems, minutes }
   }
 
   return { meetings, loading, createMeeting, updateMeeting, deleteMeeting, getMeetingWithItems, refetch: fetchMeetings }
