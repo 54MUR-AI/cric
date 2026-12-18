@@ -11,8 +11,56 @@ import { useToast } from '../components/ui/Toast'
 import { formatDate } from '../lib/utils'
 import { Plus, ChevronUp, ChevronDown, Search } from 'lucide-react'
 
+function minutesSourceUrl(value) {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    if (url.protocol === 'https:' || url.protocol === 'http:') return url.href
+  } catch {
+    return null
+  }
+  return null
+}
+
+function MeetingMinutesPanel({ minutes }) {
+  if (!minutes?.length) return null
+  return (
+    <div className="mb-5 space-y-3">
+      {minutes.map((entry) => {
+        const sourceUrl = minutesSourceUrl(entry.source_url)
+        const hasText = Boolean(entry.summary || entry.body)
+        return (
+          <section key={entry.id} className="rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50/80 dark:bg-stone-950/40 p-4">
+            <div className="flex items-center gap-2 mb-2">
+              <h3 className="text-sm font-semibold text-stone-800 dark:text-stone-200">Minutes</h3>
+              {entry.status === 'draft' && (
+                <span className="text-xs font-medium text-stone-500 dark:text-stone-400 bg-stone-200/70 dark:bg-stone-800 rounded-full px-2 py-0.5">Draft</span>
+              )}
+            </div>
+            {entry.summary && <p className="text-sm text-stone-700 dark:text-stone-300">{entry.summary}</p>}
+            {entry.body && (
+              <div className={`text-sm text-stone-600 dark:text-stone-400 whitespace-pre-wrap break-words leading-relaxed ${entry.summary ? 'mt-3' : ''}`}>
+                {entry.body}
+              </div>
+            )}
+            {!hasText && <p className="text-sm text-stone-400 dark:text-stone-500">No minutes text yet.</p>}
+            {(entry.received_at || sourceUrl) && (
+              <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-xs text-stone-400 dark:text-stone-500">
+                {entry.received_at && <span>Received {formatDate(entry.received_at)}</span>}
+                {sourceUrl && (
+                  <a href={sourceUrl} target="_blank" rel="noreferrer" className="text-emerald-700 dark:text-emerald-400 hover:underline">Source</a>
+                )}
+              </div>
+            )}
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
 export default function MeetingsPage() {
-  const { meetings, loading, createMeeting, deleteMeeting } = useMeetings()
+  const { meetings, loading, createMeeting, deleteMeeting, getMeetingWithItems } = useMeetings()
   const { user, isAdmin } = useAuth()
   const toast = useToast()
   const [selectedMeetingId, setSelectedMeetingId] = useState(null)
@@ -32,10 +80,19 @@ export default function MeetingsPage() {
 
   async function openMeeting(id) {
     setSelectedMeetingId(id)
-    const { data: meeting } = await supabase.from('meetings').select('*, profiles:created_by(display_name)').eq('id', id).single()
-    if (!meeting) return
-    const { data: items } = await supabase.from('meeting_agenda_items').select('*').eq('meeting_id', id).order('sort_order')
-    setMeetingDetail({ ...meeting, agenda_items: items || [] })
+    try {
+      const detail = await getMeetingWithItems(id)
+      if (!detail) {
+        toast.error('Could not open meeting')
+        setSelectedMeetingId(null)
+        return
+      }
+      setMeetingDetail(detail)
+    } catch (err) {
+      console.error('Failed to open meeting:', err)
+      toast.error('Could not open meeting')
+      setSelectedMeetingId(null)
+    }
   }
 
   function addAgendaItem() {
@@ -121,7 +178,7 @@ export default function MeetingsPage() {
 
       {meetingDetail && (
         <ModalOverlay onClose={() => { setMeetingDetail(null); setSelectedMeetingId(null) }}>
-          <div className="w-full max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white dark:bg-stone-900 p-6 shadow-xl dark:shadow-black/30">
+          <div className="w-full max-w-2xl max-h-[92dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl bg-white dark:bg-stone-900 p-6 shadow-xl dark:shadow-black/30">
             <div className="flex items-start justify-between mb-4">
               <div>
                 <h2 className="text-xl font-bold text-stone-800 dark:text-stone-200">{meetingDetail.title}</h2>
@@ -133,7 +190,12 @@ export default function MeetingsPage() {
               </div>
             </div>
 
+            <MeetingMinutesPanel minutes={meetingDetail.minutes} />
+
             <div className="space-y-3">
+              {meetingDetail.minutes?.length > 0 && meetingDetail.agenda_items.length > 0 && (
+                <h3 className="text-sm font-semibold text-stone-800 dark:text-stone-200">Agenda</h3>
+              )}
               {meetingDetail.agenda_items.map((item, idx) => (
                 <div key={item.id} className="rounded-lg border border-stone-200 dark:border-stone-700 p-4">
                   <div className="flex items-start justify-between">
@@ -222,7 +284,7 @@ export default function MeetingsPage() {
       <ConfirmDialog
         open={!!confirmDelete}
         title="Delete meeting?"
-        message="This will permanently delete this meeting and all its agenda items."
+        message="This will permanently delete this meeting, its agenda, and its minutes."
         onConfirm={handleDeleteMeeting}
         onCancel={() => setConfirmDelete(null)}
       />

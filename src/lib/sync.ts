@@ -19,6 +19,8 @@ export async function refreshAll() {
     syncTable('maintenance_tasks', supabase.from('maintenance_tasks').select('*').order('created_at', { ascending: false })),
     syncTable('maintenance_categories', supabase.from('maintenance_categories').select('*').order('sort_order').order('name')),
     syncTable('meetings', supabase.from('meetings').select('*').order('date', { ascending: false })),
+    syncTable('meeting_agenda_items', supabase.from('meeting_agenda_items').select('*').order('meeting_id').order('sort_order')),
+    syncTable('meeting_minutes', supabase.from('meeting_minutes').select('*').order('received_at', { ascending: false })),
     syncTable('map_pins', supabase.from('map_pins').select('*').order('label')),
     syncTable('photos', supabase.from('photos').select('*').order('taken_at', { ascending: false }).order('created_at', { ascending: false })),
     syncTable('photo_albums', supabase.from('photo_albums').select('*').order('name')),
